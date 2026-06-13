@@ -41,3 +41,7 @@ export function createExchange(myItemId, targetItemId) {
 export function getMyExchanges(userId) {
   return api.get('/exchanges/my', { params: { userId } }).then(res => res.data)
 }
+
+export function updateExchangeExpress(exchangeId, data) {
+  return api.put(`/exchanges/${exchangeId}/express`, data).then(res => res.data)
+}

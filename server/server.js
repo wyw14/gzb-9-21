@@ -265,7 +265,19 @@ app.post('/api/exchanges', (req, res) => {
     item1Owner: myItem.ownerId,
     item2Owner: targetItem.ownerId,
     status: 'completed',
-    createdAt: new Date().toISOString()
+    createdAt: new Date().toISOString(),
+    item1Express: {
+      company: '',
+      trackingNumber: '',
+      remark: '',
+      receiveStatus: 'pending'
+    },
+    item2Express: {
+      company: '',
+      trackingNumber: '',
+      remark: '',
+      receiveStatus: 'pending'
+    }
   };
 
   exchanges.push(newExchange);
@@ -301,15 +313,74 @@ app.get('/api/exchanges/my', (req, res) => {
       const item1 = items.find(i => i.id === e.item1Id);
       const item2 = items.find(i => i.id === e.item2Id);
       const isItem1Owner = e.item1Owner === userId;
+      const myExpress = isItem1Owner ? e.item1Express : e.item2Express;
+      const otherExpress = isItem1Owner ? e.item2Express : e.item1Express;
       return {
         ...e,
         myItem: isItem1Owner ? item1 : item2,
         otherItem: isItem1Owner ? item2 : item1,
-        otherContact: isItem1Owner ? e.item2Contact : e.item1Contact
+        otherContact: isItem1Owner ? e.item2Contact : e.item1Contact,
+        myExpress,
+        otherExpress,
+        isItem1Owner
       };
     });
 
   res.json(myExchanges);
+});
+
+app.put('/api/exchanges/:id/express', (req, res) => {
+  const { id } = req.params;
+  const { userId, side, company, trackingNumber, remark, receiveStatus } = req.body;
+
+  if (!userId || !side) {
+    return res.status(400).json({ error: '缺少必要参数' });
+  }
+
+  if (side !== 'my' && side !== 'other') {
+    return res.status(400).json({ error: 'side 参数无效' });
+  }
+
+  const exchanges = readExchanges();
+  const exchangeIndex = exchanges.findIndex(e => e.id === id);
+
+  if (exchangeIndex === -1) {
+    return res.status(404).json({ error: '交换记录不存在' });
+  }
+
+  const exchange = exchanges[exchangeIndex];
+  const isItem1Owner = exchange.item1Owner === userId;
+  const isItem2Owner = exchange.item2Owner === userId;
+
+  if (!isItem1Owner && !isItem2Owner) {
+    return res.status(403).json({ error: '无权限修改' });
+  }
+
+  let expressKey;
+  if (side === 'my') {
+    expressKey = isItem1Owner ? 'item1Express' : 'item2Express';
+  } else {
+    expressKey = isItem1Owner ? 'item2Express' : 'item1Express';
+  }
+
+  if (side === 'my') {
+    if (company !== undefined) {
+      exchanges[exchangeIndex][expressKey].company = company;
+    }
+    if (trackingNumber !== undefined) {
+      exchanges[exchangeIndex][expressKey].trackingNumber = trackingNumber;
+    }
+    if (remark !== undefined) {
+      exchanges[exchangeIndex][expressKey].remark = remark;
+    }
+  }
+
+  if (side === 'other' && receiveStatus !== undefined) {
+    exchanges[exchangeIndex][expressKey].receiveStatus = receiveStatus;
+  }
+
+  writeExchanges(exchanges);
+  res.json({ success: true, express: exchanges[exchangeIndex][expressKey] });
 });
 
 app.delete('/api/items/:id', (req, res) => {
