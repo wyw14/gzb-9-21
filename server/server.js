@@ -7,6 +7,35 @@ const { v4: uuidv4 } = require('uuid');
 const sharp = require('sharp');
 const { readItems, writeItems, readExchanges, writeExchanges } = require('./storage');
 
+const DEFAULT_EXPRESS = {
+  company: '',
+  trackingNumber: '',
+  remark: '',
+  receiveStatus: 'pending'
+};
+
+const VALID_RECEIVE_STATUSES = ['pending', 'shipping', 'received'];
+
+function ensureExpressFields(exchange) {
+  if (!exchange.item1Express || typeof exchange.item1Express !== 'object') {
+    exchange.item1Express = { ...DEFAULT_EXPRESS };
+  } else {
+    exchange.item1Express = { ...DEFAULT_EXPRESS, ...exchange.item1Express };
+    if (!VALID_RECEIVE_STATUSES.includes(exchange.item1Express.receiveStatus)) {
+      exchange.item1Express.receiveStatus = 'pending';
+    }
+  }
+  if (!exchange.item2Express || typeof exchange.item2Express !== 'object') {
+    exchange.item2Express = { ...DEFAULT_EXPRESS };
+  } else {
+    exchange.item2Express = { ...DEFAULT_EXPRESS, ...exchange.item2Express };
+    if (!VALID_RECEIVE_STATUSES.includes(exchange.item2Express.receiveStatus)) {
+      exchange.item2Express.receiveStatus = 'pending';
+    }
+  }
+  return exchange;
+}
+
 const app = express();
 const PORT = 3453;
 app.use(cors());
@@ -266,18 +295,8 @@ app.post('/api/exchanges', (req, res) => {
     item2Owner: targetItem.ownerId,
     status: 'completed',
     createdAt: new Date().toISOString(),
-    item1Express: {
-      company: '',
-      trackingNumber: '',
-      remark: '',
-      receiveStatus: 'pending'
-    },
-    item2Express: {
-      company: '',
-      trackingNumber: '',
-      remark: '',
-      receiveStatus: 'pending'
-    }
+    item1Express: { ...DEFAULT_EXPRESS },
+    item2Express: { ...DEFAULT_EXPRESS }
   };
 
   exchanges.push(newExchange);
@@ -310,13 +329,14 @@ app.get('/api/exchanges/my', (req, res) => {
   const myExchanges = exchanges
     .filter(e => e.item1Owner === userId || e.item2Owner === userId)
     .map(e => {
+      const exchange = ensureExpressFields(e);
       const item1 = items.find(i => i.id === e.item1Id);
       const item2 = items.find(i => i.id === e.item2Id);
       const isItem1Owner = e.item1Owner === userId;
-      const myExpress = isItem1Owner ? e.item1Express : e.item2Express;
-      const otherExpress = isItem1Owner ? e.item2Express : e.item1Express;
+      const myExpress = isItem1Owner ? exchange.item1Express : exchange.item2Express;
+      const otherExpress = isItem1Owner ? exchange.item2Express : exchange.item1Express;
       return {
-        ...e,
+        ...exchange,
         myItem: isItem1Owner ? item1 : item2,
         otherItem: isItem1Owner ? item2 : item1,
         otherContact: isItem1Owner ? e.item2Contact : e.item1Contact,
@@ -341,6 +361,10 @@ app.put('/api/exchanges/:id/express', (req, res) => {
     return res.status(400).json({ error: 'side 参数无效' });
   }
 
+  if (receiveStatus !== undefined && !VALID_RECEIVE_STATUSES.includes(receiveStatus)) {
+    return res.status(400).json({ error: '收货状态无效，有效值为：' + VALID_RECEIVE_STATUSES.join(', ') });
+  }
+
   const exchanges = readExchanges();
   const exchangeIndex = exchanges.findIndex(e => e.id === id);
 
@@ -348,7 +372,7 @@ app.put('/api/exchanges/:id/express', (req, res) => {
     return res.status(404).json({ error: '交换记录不存在' });
   }
 
-  const exchange = exchanges[exchangeIndex];
+  const exchange = ensureExpressFields(exchanges[exchangeIndex]);
   const isItem1Owner = exchange.item1Owner === userId;
   const isItem2Owner = exchange.item2Owner === userId;
 
@@ -362,6 +386,8 @@ app.put('/api/exchanges/:id/express', (req, res) => {
   } else {
     expressKey = isItem1Owner ? 'item2Express' : 'item1Express';
   }
+
+  exchanges[exchangeIndex] = exchange;
 
   if (side === 'my') {
     if (company !== undefined) {
